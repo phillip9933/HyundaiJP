@@ -47,6 +47,14 @@ def _number_or_none(value: Any) -> float | None:
     return number if is_finite_number(number) else None
 
 
+def _blower_is_on(value: Any) -> bool | None:
+    """Zero blower speed is off; positive speed is on, missing/invalid unknown."""
+    if isinstance(value, bool):
+        return value
+    speed = _number_or_none(value)
+    return speed > 0 if speed is not None and speed >= 0 else None
+
+
 def _temperature_unit(value: Any) -> str | None:
     """Accept established numeric temperature units, without hashing raw data."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -1177,8 +1185,8 @@ class JapanTelemetry:
         vehicle.fuel_level_is_low = get_child_value(
             state, "Drivetrain.FuelSystem.LowFuelWarning"
         )
-        vehicle.air_control_is_on = get_child_value(
-            state, "Cabin.HVAC.Row1.Driver.Blower.SpeedLevel"
+        vehicle.air_control_is_on = _blower_is_on(
+            get_child_value(state, "Cabin.HVAC.Row1.Driver.Blower.SpeedLevel")
         )
         vehicle.smart_key_battery_warning_is_on = flag_or_none(
             get_child_value(state, "Electronics.FOB.LowBattery")
