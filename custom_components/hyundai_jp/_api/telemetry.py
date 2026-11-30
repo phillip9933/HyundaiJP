@@ -54,6 +54,16 @@ def _temperature_unit(value: Any) -> str | None:
     return TEMPERATURE_UNITS[int(value)] if value in (0, 1) else None
 
 
+def _ccs2_dte(value: Any, *, ev_only: bool = False) -> float | None:
+    """Treat the CCS2 distance-to-empty sentinels as missing readings."""
+    distance = _number_or_none(value)
+    if distance is None or not 0 <= distance < 4095:
+        return None
+    if ev_only and distance == 1023:
+        return None
+    return distance
+
+
 class JapanTelemetry:
     """Map Japan status documents to vehicle fields without performing I/O."""
 
@@ -913,37 +923,28 @@ class JapanTelemetry:
         self, vehicle: Vehicle, state: dict[str, Any]
     ) -> None:
         """Driving ranges, charging durations, targets and energy readings."""
-        vehicle.total_driving_range = (
-            float(
-                get_child_value(
-                    state,
-                    "Drivetrain.FuelSystem.DTE.Total",
-                )
-            ),
-            DISTANCE_UNITS[
-                get_child_value(
-                    state,
-                    "Drivetrain.FuelSystem.DTE.Unit",
-                )
-            ],
+        raw_unit = get_child_value(state, "Drivetrain.FuelSystem.DTE.Unit")
+        unit = DISTANCE_UNITS.get(raw_unit) if type(raw_unit) in (int, float) else None
+        total = (
+            _ccs2_dte(get_child_value(state, "Drivetrain.FuelSystem.DTE.Total"))
+            if unit is not None
+            else None
         )
+        vehicle.total_driving_range = (total, unit)
 
         if vehicle.engine_type == ENGINE_TYPES.EV:
-            # ev_driving_range is the same as total_driving_range for pure EV
-            vehicle.ev_driving_range = (
-                vehicle.total_driving_range,
-                vehicle.total_driving_range_unit,
-            )
+            vehicle.ev_driving_range = (total, unit)
         elif vehicle.engine_type == ENGINE_TYPES.PHEV:
-            # PHEV reports the electric-only range separately in DTE.EV
-            # (DTE.Total includes the ICE range). HEV/ICE have no plug and no
-            # EV-only range, so ev_driving_range stays None for them.
-            ev_range = get_child_value(state, "Drivetrain.FuelSystem.DTE.EV")
-            if ev_range is not None:
-                vehicle.ev_driving_range = (
-                    float(ev_range),
-                    vehicle.total_driving_range_unit,
+            # The electric-only range uses a separate field and sentinel.
+            ev_range = (
+                _ccs2_dte(
+                    get_child_value(state, "Drivetrain.FuelSystem.DTE.EV"),
+                    ev_only=True,
                 )
+                if unit is not None
+                else None
+            )
+            vehicle.ev_driving_range = (ev_range, unit)
 
         vehicle.washer_fluid_warning_is_on = get_child_value(
             state, "Body.Windshield.Front.WasherFluid.LevelLow"
@@ -978,28 +979,22 @@ class JapanTelemetry:
             state, "Green.Electric.SmartGrid.VehicleToLoad.DischargeLimitation.SoC"
         )
         vehicle.ev_target_range_charge_AC = (
-            get_child_value(
-                state,
-                "Green.ChargingInformation.DTE.TargetSoC.Standard",
-            ),
-            DISTANCE_UNITS[
+            _number_or_none(
                 get_child_value(
-                    state,
-                    "Drivetrain.FuelSystem.DTE.Unit",
+                    state, "Green.ChargingInformation.DTE.TargetSoC.Standard"
                 )
-            ],
+            )
+            if unit is not None
+            else None,
+            unit,
         )
         vehicle.ev_target_range_charge_DC = (
-            get_child_value(
-                state,
-                "Green.ChargingInformation.DTE.TargetSoC.Quick",
-            ),
-            DISTANCE_UNITS[
-                get_child_value(
-                    state,
-                    "Drivetrain.FuelSystem.DTE.Unit",
-                )
-            ],
+            _number_or_none(
+                get_child_value(state, "Green.ChargingInformation.DTE.TargetSoC.Quick")
+            )
+            if unit is not None
+            else None,
+            unit,
         )
         vehicle.ev_first_departure_enabled = bool(
             get_child_value(state, "Green.Reservation.Departure.Schedule1.Enable")

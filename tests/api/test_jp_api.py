@@ -331,7 +331,12 @@ def test_cached_arguments_validated_before_io(api, identifier, protocol):
     api.session.request.assert_not_called()
 
 
-def test_parser_failure_does_not_partially_mutate_vehicle(api):
+def test_parser_failure_does_not_partially_mutate_vehicle(api, monkeypatch):
+    def fail_after_battery(parsed_vehicle, _state):
+        assert parsed_vehicle.car_battery_percentage == 90
+        raise ValueError("synthetic late parser failure")
+
+    monkeypatch.setattr(api._telemetry, "_parse_ccs2_location", fail_after_battery)
     vehicle = Vehicle(id="synthetic", ccu_ccs2_protocol_support=1)
     api.session.request.return_value = response(
         envelope(
