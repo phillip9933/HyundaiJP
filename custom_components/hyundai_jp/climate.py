@@ -89,7 +89,6 @@ class HyundaiBluelinkCarClimateControlSwitch(HyundaiBluelinkEntity, ClimateEntit
             key="climate_control",
             translation_key="climate_control",
             icon="mdi:air-conditioner",
-            unit_of_measurement=UnitOfTemperature.CELSIUS,
         )
         self._attr_unique_id = f"{DOMAIN}_{vehicle.id}_climate_control"
         self._request_lock = asyncio.Lock()
