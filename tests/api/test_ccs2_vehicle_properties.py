@@ -73,6 +73,31 @@ def test_phev_ev_range_sentinel_clears_previous_reading(telemetry_parser, vehicl
     assert vehicle.ev_driving_range is None
 
 
+@pytest.mark.parametrize(
+    "charging,expected",
+    [
+        ({"State": 0, "RemainTime": 70}, False),
+        ({"State": 0}, False),
+        ({"State": 1, "RemainTime": 70}, True),
+        ({"RemainTime": 70}, True),
+        ({"RemainTime": 0}, False),
+    ],
+)
+def test_charging_state_off_overrides_stale_ccs2_countdown(
+    telemetry_parser, vehicle, charging, expected
+):
+    state = load_fixture("ccs2_ev9_2024_ccs2.json")
+    information = state["Green"]["ChargingInformation"]
+    information["Charging"] = charging
+    information["ConnectorFastening"] = {"State": 0}
+    vehicle.ev_battery_is_charging = True
+
+    telemetry_parser._update_vehicle_properties_ccs2(vehicle, state)
+
+    assert vehicle.ev_battery_is_charging is expected
+    assert vehicle.ev_battery_is_plugged_in is None
+
+
 def _window_state(open_front_left=0, open_level_front_left=0, **levels) -> dict:
     """Build a CCS2 state dict from the EV9 fixture with Window overridden.
 

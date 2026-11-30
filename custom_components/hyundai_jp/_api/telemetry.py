@@ -1183,7 +1183,14 @@ class JapanTelemetry:
         vehicle.smart_key_battery_warning_is_on = flag_or_none(
             get_child_value(state, "Electronics.FOB.LowBattery")
         )
-        if vehicle._ev_estimated_current_charge_duration is not None:
+        # A parked or scheduled vehicle can report a leftover countdown.
+        # Fastening alone describes the lock and can be 0 with a cable present.
+        charging_state = get_child_value(
+            state, "Green.ChargingInformation.Charging.State"
+        )
+        if flag_or_none(charging_state) is False:
+            vehicle.ev_battery_is_charging = False
+        elif vehicle._ev_estimated_current_charge_duration is not None:
             if vehicle._ev_estimated_current_charge_duration == 0:
                 vehicle.ev_battery_is_charging = False
             elif vehicle._ev_estimated_current_charge_duration > 0:
