@@ -4,7 +4,7 @@ Japan-only Hyundai Bluelink integration for Home Assistant, maintained separatel
 from the multi-region project. The Japan API is included and released with the
 integration. No separate API package or local build is needed.
 
-<a href="https://github.com/phillip9933/HyundaiJP/releases/tag/v0.9.0"><img src="docs/badges/github-releases.svg" alt="Download Hyundai Bluelink JP 0.9.0 for Home Assistant from GitHub Releases" height="40"></a>
+<a href="https://github.com/phillip9933/HyundaiJP/releases/latest"><img src="docs/badges/github-releases.svg" alt="Download the latest Hyundai Bluelink JP release for Home Assistant" height="40"></a>
 
 **Support:** [Buy me a coffee](https://buymeacoffee.com/phillip9933) · [GitHub Sponsors](https://github.com/sponsors/phillip9933)
 

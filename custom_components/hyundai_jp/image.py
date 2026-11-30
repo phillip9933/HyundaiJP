@@ -46,7 +46,7 @@ SVM_VIEWS: tuple[SVMView, ...] = (
     SVMView("rear", "svm_rear", "mdi:car-arrow-left"),
     SVMView("left", "svm_left", "mdi:car-side"),
     SVMView("right", "svm_right", "mdi:car-side"),
-    SVMView("top", "svm_top", "mdi:car-360"),
+    SVMView("top", "svm_top", "mdi:rotate360"),
 )
 
 

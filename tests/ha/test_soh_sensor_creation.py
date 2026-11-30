@@ -34,6 +34,7 @@ async def test_creates_entity_with_a_reading(soh_entity) -> None:
     entity = await soh_entity(99, ENGINE_TYPES.EV)
     assert entity is not None
     assert entity.native_value == 99
+    assert entity.device_class is None
 
 
 async def test_ice_does_not_create_the_entity(soh_entity) -> None:

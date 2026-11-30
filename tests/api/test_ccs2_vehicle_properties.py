@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from custom_components.hyundai_jp._api.const import PressureUnit
+from custom_components.hyundai_jp._api.const import ENGINE_TYPES, PressureUnit
 from custom_components.hyundai_jp._api.Vehicle import Vehicle
 from tests.api.fixture_helpers import discover_fixtures, load_fixture
 
@@ -20,6 +20,82 @@ CCS2_FIXTURE_FILES = discover_fixtures("ccs2_ev9_")
 @pytest.fixture
 def vehicle() -> Vehicle:
     return Vehicle(id="test-id")
+
+
+@pytest.mark.parametrize("unit", [70, None, {}, True])
+def test_unknown_ccs2_distance_unit_does_not_abort_update(
+    telemetry_parser, vehicle, unit
+):
+    state = load_fixture("ccs2_ev9_2024_ccs2.json")
+    vehicle.engine_type = ENGINE_TYPES.EV
+    vehicle.total_driving_range = (290, "km")
+    vehicle.ev_driving_range = (290, "km")
+    vehicle.ev_target_range_charge_AC = (250, "km")
+    vehicle.ev_target_range_charge_DC = (230, "km")
+    state["Drivetrain"]["FuelSystem"]["DTE"]["Unit"] = unit
+
+    telemetry_parser._update_vehicle_properties_ccs2(vehicle, state)
+
+    assert vehicle.data is state
+    assert vehicle.car_battery_percentage == 88
+    assert vehicle.total_driving_range is None
+    assert vehicle.ev_driving_range is None
+    assert vehicle.ev_target_range_charge_AC is None
+    assert vehicle.ev_target_range_charge_DC is None
+
+
+@pytest.mark.parametrize("total", [4095, None, -1, "invalid"])
+def test_invalid_total_range_preserves_valid_charging_target(
+    telemetry_parser, vehicle, total
+):
+    state = load_fixture("ccs2_ev9_2024_ccs2.json")
+    state["Drivetrain"]["FuelSystem"]["DTE"]["Total"] = total
+    state["Green"]["ChargingInformation"]["DTE"] = {"TargetSoC": {"Standard": 250}}
+    vehicle.engine_type = ENGINE_TYPES.EV
+
+    telemetry_parser._update_vehicle_properties_ccs2(vehicle, state)
+
+    assert vehicle.total_driving_range is None
+    assert vehicle.ev_driving_range is None
+    assert vehicle.ev_target_range_charge_AC == 250
+    assert vehicle.ev_target_range_charge_AC_unit == "km"
+
+
+def test_phev_ev_range_sentinel_clears_previous_reading(telemetry_parser, vehicle):
+    state = load_fixture("ccs2_ev9_2024_ccs2.json")
+    state["Drivetrain"]["FuelSystem"]["DTE"]["EV"] = 1023
+    vehicle.engine_type = ENGINE_TYPES.PHEV
+    vehicle.ev_driving_range = (55, "km")
+
+    telemetry_parser._update_vehicle_properties_ccs2(vehicle, state)
+
+    assert vehicle.total_driving_range == 290
+    assert vehicle.ev_driving_range is None
+
+
+@pytest.mark.parametrize(
+    "charging,expected",
+    [
+        ({"State": 0, "RemainTime": 70}, False),
+        ({"State": 0}, False),
+        ({"State": 1, "RemainTime": 70}, True),
+        ({"RemainTime": 70}, True),
+        ({"RemainTime": 0}, False),
+    ],
+)
+def test_charging_state_off_overrides_stale_ccs2_countdown(
+    telemetry_parser, vehicle, charging, expected
+):
+    state = load_fixture("ccs2_ev9_2024_ccs2.json")
+    information = state["Green"]["ChargingInformation"]
+    information["Charging"] = charging
+    information["ConnectorFastening"] = {"State": 0}
+    vehicle.ev_battery_is_charging = True
+
+    telemetry_parser._update_vehicle_properties_ccs2(vehicle, state)
+
+    assert vehicle.ev_battery_is_charging is expected
+    assert vehicle.ev_battery_is_plugged_in is None
 
 
 def _window_state(open_front_left=0, open_level_front_left=0, **levels) -> dict:
