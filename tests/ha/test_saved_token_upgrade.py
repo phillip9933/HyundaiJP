@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 
 from homeassistant.helpers import frame
 from homeassistant.helpers.device_registry import DATA_REGISTRY
+import pytest
 
 from custom_components.hyundai_jp._api import Token, Vehicle
 from custom_components.hyundai_jp.coordinator import JapanDataUpdateCoordinator
@@ -76,5 +77,78 @@ async def test_saved_token_upgrade_ignores_old_metadata_without_reauth(monkeypat
         saved_data = hass.config_entries.async_update_entry.call_args.kwargs["data"]
         assert "password" not in saved_data["token"]
         assert saved_data["password"] == "synthetic-password"
+    finally:
+        manager.close()
+
+
+@pytest.mark.parametrize(
+    "saved_token",
+    [
+        None,
+        "obsolete",
+        {"access_token": "synthetic-orphan"},
+        {
+            "username": "synthetic-user",
+            "access_token": "synthetic-old",
+            "valid_until": "invalid",
+        },
+        {
+            "username": "different-account",
+            "access_token": "synthetic-other",
+            "valid_until": "2099-01-01T00:00:00+00:00",
+        },
+    ],
+    ids=["missing", "wrong-shape", "partial", "bad-expiry", "different-account"],
+)
+async def test_unusable_saved_token_recovers_through_login(monkeypatch, saved_token):
+    monkeypatch.setattr(frame, "report_usage", lambda *args, **kwargs: None)
+    config = {
+        "username": "synthetic-user",
+        "password": "synthetic-password",
+        "pin": "1234",
+    }
+    entry = SimpleNamespace(
+        async_on_unload=Mock(),
+        entry_id="synthetic-entry",
+        unique_id="synthetic-account",
+        data={**config, "token": saved_token},
+        options={},
+    )
+    hass = MagicMock()
+    hass.data = {
+        DATA_REGISTRY: SimpleNamespace(
+            async_get_device_by_identifier=lambda *args, **kwargs: None
+        )
+    }
+
+    async def executor(target, *args):
+        return target(*args)
+
+    hass.async_add_executor_job = AsyncMock(side_effect=executor)
+    coordinator = JapanDataUpdateCoordinator(hass, entry)
+    manager = coordinator.vehicle_manager
+    token = Token(
+        username=config["username"],
+        pin=config["pin"],
+        access_token="synthetic-fresh",
+        valid_until=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
+    )
+    vehicle = Vehicle(id="synthetic-ioniq5", model="IONIQ 5")
+    login = Mock(return_value=token)
+    refresh = Mock(side_effect=AssertionError("Unusable token must not be refreshed"))
+    monkeypatch.setattr(manager.api, "login", login)
+    monkeypatch.setattr(manager.api, "refresh_access_token", refresh)
+    monkeypatch.setattr(manager.api, "get_vehicles", Mock(return_value=[vehicle]))
+    try:
+        assert manager.token is None
+
+        await coordinator.async_check_and_refresh_token()
+
+        login.assert_called_once_with(**config)
+        refresh.assert_not_called()
+        assert manager.vehicles == {vehicle.id: vehicle}
+        hass.config_entries.async_update_entry.assert_called_once_with(
+            entry, data={**config, "token": token.to_dict()}
+        )
     finally:
         manager.close()

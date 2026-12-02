@@ -71,6 +71,22 @@ PollMode = Literal["check", "cached", "force"]
 _T = TypeVar("_T")
 
 
+def _restore_token(data: object, username: str) -> Token | None:
+    """Fall back to sign-in for missing, malformed or mismatched sessions."""
+    if (
+        not isinstance(data, dict)
+        or data.get("username") != username
+        or not isinstance(data.get("access_token"), str)
+        or not data["access_token"]
+        or not isinstance(data.get("valid_until"), str)
+    ):
+        return None
+    try:
+        return Token.from_dict(data)
+    except ValueError:
+        return None
+
+
 class _ConfirmedCommandRefreshError(HomeAssistantError):
     """A successful service result could not be followed by updated telemetry."""
 
@@ -105,8 +121,9 @@ class JapanDataUpdateCoordinator(DataUpdateCoordinator[None]):
         """Initialize."""
         self._initialize_runtime_state()
 
+        username = config_entry.data[CONF_USERNAME]
         self.vehicle_manager = VehicleManager(
-            username=config_entry.data[CONF_USERNAME],
+            username=username,
             password=config_entry.data[CONF_PASSWORD],
             pin=config_entry.data[CONF_PIN],
             geocode_api_enable=config_entry.options.get(
@@ -115,9 +132,7 @@ class JapanDataUpdateCoordinator(DataUpdateCoordinator[None]):
             geocode_api_use_email=config_entry.options.get(
                 CONF_USE_EMAIL_WITH_GEOCODE_API, DEFAULT_USE_EMAIL_WITH_GEOCODE_API
             ),
-            token=Token.from_dict(config_entry.data.get(CONF_TOKEN, None))
-            if config_entry.data.get(CONF_TOKEN, None)
-            else None,
+            token=_restore_token(config_entry.data.get(CONF_TOKEN), username),
         )
         self.scan_interval: int = (
             config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL) * 60
