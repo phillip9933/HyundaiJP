@@ -244,7 +244,8 @@ def test_legacy_cached_wrapper_single_request(api):
     assert api.session.request.call_args_list[0].args[1].endswith("/status/latest")
 
 
-def test_ccs2_cached_single_request(api):
+@pytest.mark.parametrize(("raw_range", "expected_range"), [(300, 300), (4095, None)])
+def test_ccs2_cached_single_request(api, raw_range, expected_range):
     api.session.request.return_value = response(
         envelope(
             {
@@ -252,27 +253,35 @@ def test_ccs2_cached_single_request(api):
                     "Vehicle": {
                         "Date": "20261013090000",
                         "Drivetrain": {
-                            "FuelSystem": {"DTE": {"Total": 300, "Unit": 1}}
+                            "FuelSystem": {"DTE": {"Total": raw_range, "Unit": 1}}
                         },
                         "Green": {
-                            "BatteryManagement": {"BatteryRemain": {"Ratio": 65}}
+                            "BatteryManagement": {"BatteryRemain": {"Ratio": 65}},
+                            "ChargingDoor": {"State": 1},
+                            "ChargingInformation": {
+                                "ConnectorFastening": {"State": {}}
+                            },
                         },
                     }
                 }
             }
         )
     )
-    vehicle = Vehicle(id="synthetic", ccu_ccs2_protocol_support=1)
+    vehicle = Vehicle(id="synthetic", model="IONIQ 5", ccu_ccs2_protocol_support=1)
+    vehicle.location = (12.0, 34.0, None)
     api.update_vehicle_with_cached_state(
         Token(username="synthetic", password="synthetic"), vehicle
     )
     assert vehicle.ev_battery_percentage == 65
-    assert vehicle.total_driving_range == 300
-    assert vehicle.total_driving_range_unit == "km"
+    assert vehicle.total_driving_range == expected_range
+    if expected_range is not None:
+        assert vehicle.total_driving_range_unit == "km"
+    assert vehicle.ev_connector_fastening_state is None
+    assert vehicle.ev_battery_is_plugged_in is None
+    assert vehicle.ev_charge_port_door_is_open is True
     assert vehicle.last_updated_at == dt.datetime(2026, 10, 13, 9, tzinfo=dt.UTC)
-    assert (
-        api.session.request.call_args_list[0].args[1].endswith("/ccs2/carstatus/latest")
-    )
+    api.session.request.assert_called_once()
+    assert api.session.request.call_args.args[1].endswith("/ccs2/carstatus/latest")
 
 
 @pytest.mark.parametrize(

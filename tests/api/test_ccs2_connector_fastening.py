@@ -40,11 +40,26 @@ def test_reported_state_populates_enum_plug_unknown(telemetry_parser, state, veh
     assert vehicle.ev_battery_is_plugged_in is None
 
 
-def test_unknown_value_does_not_crash(telemetry_parser, state, vehicle):
-    # Unexpected value -> None (no truthy junk), parser keeps going.
-    state["Green"]["ChargingInformation"].update({"ConnectorFastening": {"State": 5}})
+@pytest.mark.parametrize("raw", [5, 0.5, "invalid", [], {}, float("inf")])
+def test_bad_fastening_does_not_hide_charge_door(telemetry_parser, state, vehicle, raw):
+    state["Green"]["ChargingInformation"]["ConnectorFastening"] = {"State": raw}
+    state["Green"]["ChargingDoor"] = {"State": 1}
+    vehicle.ev_connector_fastening_state = CONNECTOR_FASTENING_STATE.CONNECTED
+
     telemetry_parser._update_vehicle_properties_ccs2(vehicle, state)
+
     assert vehicle.ev_connector_fastening_state is None
+    assert vehicle.ev_battery_is_plugged_in is None
+    assert vehicle.ev_charge_port_door_is_open is True
+
+
+@pytest.mark.parametrize("raw", ["1", True])
+def test_text_and_boolean_fastening_state(telemetry_parser, state, vehicle, raw):
+    state["Green"]["ChargingInformation"]["ConnectorFastening"] = {"State": raw}
+
+    telemetry_parser._update_vehicle_properties_ccs2(vehicle, state)
+
+    assert vehicle.ev_connector_fastening_state is CONNECTOR_FASTENING_STATE.CONNECTED
     assert vehicle.ev_battery_is_plugged_in is None
 
 

@@ -907,23 +907,15 @@ class JapanTelemetry:
         # therefore stays unknown on this path; the enum field carries
         # the reported state.
         vehicle.ev_battery_is_plugged_in = None
-        fastening_raw = get_child_value(
+        raw_fastening = get_child_value(
             state, "Green.ChargingInformation.ConnectorFastening.State"
         )
-        vehicle.ev_connector_fastening_state = None
-        if fastening_raw is not None:
-            try:
-                vehicle.ev_connector_fastening_state = CONNECTOR_FASTENING_STATE(
-                    int(fastening_raw)
-                )
-            except ValueError:
-                _LOGGER.debug(
-                    "%s - ConnectorFastening.State %r not in "
-                    "{0: disconnected, 1: connected}",
-                    DOMAIN,
-                    fastening_raw,
-                )
-                vehicle.ev_connector_fastening_state = None
+        if isinstance(raw_fastening, str):
+            raw_fastening = _number_or_none(raw_fastening)
+        fastening = flag_or_none(raw_fastening)
+        vehicle.ev_connector_fastening_state = (
+            CONNECTOR_FASTENING_STATE(int(fastening)) if fastening is not None else None
+        )
         charging_door_state = get_child_value(state, "Green.ChargingDoor.State")
         vehicle.ev_charge_port_door_is_open = _heater_flag(charging_door_state)
 
